@@ -76,7 +76,7 @@ The old Apps Script link keeps working; retire it whenever you like.
 |---|---|
 | **Open the app** | From its icon or bookmark, if you ticked **Keep me signed in on this device** when you last signed in. |
 | **See screens** | Any screen opened on this device while online (dashboard, students, classes, today's attendance and canteen register, fee overview, expenses, payroll staff… are refreshed automatically in the background). The banner shows when the copy was saved. |
-| **Record & save** | Attendance · canteen register · canteen payments & expenses · fee payments · expenses · scores · conduct. They wait in the **outbox** and are sent automatically, in order, when the connection returns. Canteen payments can be taken for **any** student (the account is worked out from the saved balance list). |
+| **Record & save** | Attendance · canteen register · canteen payments & expenses · fee payments · expenses · scores · conduct. They wait in the **outbox** and are sent automatically, in order, when the connection returns. Canteen payments can be taken for **any** student (the account is worked out from the saved balance list). Fee payments offer the student's real fee types (Tuition, PTA Dues, Arrears…) for **any** student, and score sheets open for **any** student with the scores already saved — from two whole-school copies the app refreshes every 30 minutes. |
 | **See correct balances** | Fee and canteen balances on screen already include payments still waiting in the outbox, marked *waiting to send*, so nobody is asked to pay twice. |
 | **Slow connection** | A screen that takes more than `slowNetworkSeconds` (8) shows the copy saved on this device straight away; the live answer keeps loading and is saved for next time. Right after you save something, screens always wait for the live answer. |
 | **Not offline** | Signing in for the first time, adding/deleting students, rollover, promotion, user & role admin, reversals (fees and canteen), payroll approval, settings. The app says so clearly instead of failing silently. |
@@ -213,6 +213,53 @@ deployment (step 1.4) — the URL stays the same.
   permission keep the first two.
 - **More saved for offline:** each class's subjects (score entry), this month's canteen expenses,
   student search, a single student, one class's canteen balances and fee overview.
+- **Offline fee payments** used to offer only "General Payment" for students not opened online
+  that day. Every student's fee breakdown is now saved (`getFeeSummariesOffline`, every 30 min),
+  so the real fee types and what is owed per item always show. Offline score sheets work the same
+  way (`getResultsOffline`).
+- **Offline attendance fix:** for a date whose attendance is not saved on the device, only the
+  students you mark are sent, so absences already recorded on the server are never overwritten.
+
+### Final audit fixes (29 November 2026)
+
+- **Records could be written to the wrong row.** Several actions found a row and then wrote to it
+  by its row number without holding the lock: saving a setting, editing / deactivating /
+  reactivating a student, a student photo, editing or deleting an expense, and tidying sessions.
+  If someone deleted a row at that moment, the change could land on another record (another
+  student, another expense, or a user account in Settings). They now hold the lock and find
+  the row again at the moment of writing.
+- **Offline payments lost to a fast device clock.** A fee payment or expense saved offline on a
+  phone whose clock runs a day ahead was refused when it reached the server. Dates up to
+  3 days ahead are now recorded as today.
+- **Sign-in** no longer reveals which usernames exist (same response time and the same message
+  either way), and "Account is deactivated" is only shown after the correct password.
+- **Signing out** now also clears the timestamps of the whole-school offline copies, so they are
+  fetched again straight after the next sign-in (previously up to 30 minutes later).
+- **Students with fee write-offs** can no longer be permanently deleted (like students with
+  payments): the approved write-off stays on record.
+- **CSV exports** keep negative numbers (credit balances) as numbers while still blocking
+  spreadsheet formulas.
+
+### Fee write-offs
+
+Fees → **✂️ Write-offs** (Admin, or a role given *Write off fees…* in Settings → Roles).
+
+- For fees a student will not pay: **left the school** owing, **ill and could not write the exams**
+  the exam fee was for, financial hardship, bereavement. Choose the student (everyone who owes is
+  listed, including students who left and graduates), then the whole balance or one item (e.g.
+  *Exams Fee*), the amount, the reason and the details.
+- A write-off is **not a payment**: no income is recorded. It reduces what the student owes, shows
+  on their fee breakdown and payment history, in the Financial Summary (*Written Off*), and as a
+  memorandum line on the Income & Expenditure statement. Each one gets a reference (`WO/20262027/0001`),
+  is audit-logged, and is listed in the **write-off register** (export to CSV).
+- A write-off can be reversed (with a reason) while its term is open; it stays in the register
+  marked *Reversed*. After rollover the balance carried forward already reflects it.
+- **Students who left** (Inactive) no longer disappear from the fees: they are listed under
+  *Left school (owing)* in the fee overview, can still pay, and their unpaid balance is carried
+  forward at rollover. The term they left in is charged in full; later terms only carry arrears.
+  (Students made inactive before this update are treated as having left in an earlier term.)
+- In the Fees_Ledger sheet a write-off is a row with Status `Write-off`, AmountDue = −amount,
+  AmountPaid = 0 and the reason in the PaymentMethod column. Online only.
 
 ### Known limits
 
@@ -223,8 +270,8 @@ deployment (step 1.4) — the URL stays the same.
 - Balances shown include *payments* waiting in the outbox, but not meals from a canteen register
   saved offline (the register itself shows them). A fee item breakdown (which component a
   payment went to) is worked out by the server when the payment arrives.
-- An offline canteen account worked out from the saved balance list has no history until the
-  device is back online.
+- An offline canteen account or fee payment history worked out from the saved lists has no
+  history rows until the device is back online.
 
 ### Test locally
 
